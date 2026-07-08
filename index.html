@@ -50,6 +50,15 @@
     padding: 10px 14px; font-size: 12px; min-width: 190px;
     pointer-events: none;
   }
+  #fps {
+    position: absolute; top: 12px; right: 12px;
+    background: rgba(22,27,34,.82); backdrop-filter: blur(6px);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px 11px; font-size: 12px; color: var(--muted);
+    font-variant-numeric: tabular-nums; pointer-events: none;
+  }
+  #fps #fps-val { color: var(--good); font-weight: 700; font-size: 14px; }
+
   #hud .name { font-weight: 650; font-size: 13px; margin-bottom: 6px; }
   #hud .row { display: flex; justify-content: space-between; gap: 16px; color: var(--muted); line-height: 1.7; }
   #hud .row b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -128,6 +137,7 @@
 <main>
   <div id="stage">
     <canvas id="renderCanvas"></canvas>
+    <div id="fps"><span id="fps-val">—</span> FPS</div>
     <div id="hud">
       <div class="name" id="hud-name">モデルを選択してください</div>
       <div class="row"><span>ファイルサイズ</span><b id="hud-size">—</b></div>
@@ -245,7 +255,13 @@ try {
   scene.environmentIntensity = 1.0;
 } catch (e) { /* 環境テクスチャなしでも動作 */ }
 
-engine.runRenderLoop(() => scene.render());
+const fpsEl = document.getElementById("fps-val");
+let fpsAccum = 0;
+engine.runRenderLoop(() => {
+  scene.render();
+  // FPS は数フレームおきに更新（チラつき防止）
+  if ((fpsAccum++ & 15) === 0) fpsEl.textContent = engine.getFps().toFixed(0);
+});
 window.addEventListener("resize", () => engine.resize());
 
 // ---- 状態 ----
@@ -253,6 +269,7 @@ const loaded = {};      // index -> { root, meshes }
 let current = -1;
 let framed = false;
 let wireframe = false;
+let home = null;        // 初期視点（角度・距離・注視点）
 
 // ---- ビュー構築 ----
 const listEl = document.getElementById("model-list");
@@ -298,6 +315,7 @@ function showLoading(show, text) {
   if (text) document.getElementById("ltext").textContent = text;
 }
 
+// モデルにカメラをフィットさせ、その状態を初期視点として記憶する
 function frameCamera(meshes) {
   const geo = meshes.filter(mesh => mesh.getTotalVertices && mesh.getTotalVertices() > 0);
   if (!geo.length) return;
@@ -305,9 +323,21 @@ function frameCamera(meshes) {
   const center = BABYLON.Vector3.Center(min, max);
   const size = max.subtract(min).length();
   camera.setTarget(center);
+  camera.alpha = Math.PI / 2;
+  camera.beta = Math.PI / 2.4;
   camera.radius = size * 1.15;
   camera.lowerRadiusLimit = size * 0.25;
   camera.upperRadiusLimit = size * 4;
+  home = { alpha: camera.alpha, beta: camera.beta, radius: camera.radius, target: center.clone() };
+}
+
+// 記憶した初期視点（角度も含む）へ戻す
+function resetView() {
+  if (!home) return;
+  camera.setTarget(home.target.clone());
+  camera.alpha = home.alpha;
+  camera.beta = home.beta;
+  camera.radius = home.radius;
 }
 
 function applyWireframe(meshes) {
@@ -376,9 +406,7 @@ document.getElementById("btn-wire").addEventListener("click", (e) => {
   e.target.classList.toggle("active", wireframe);
   if (current >= 0 && loaded[current]) applyWireframe(loaded[current].meshes);
 });
-document.getElementById("btn-reset").addEventListener("click", () => {
-  if (current >= 0 && loaded[current]) frameCamera(loaded[current].meshes);
-});
+document.getElementById("btn-reset").addEventListener("click", resetView);
 
 // ---- 初期表示：まず軽量版を自動ロード ----
 selectModel(3);
