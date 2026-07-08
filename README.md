@@ -10,10 +10,10 @@
 
 | ファイル | サイズ | ポリゴン数 | 頂点数 | メッシュ圧縮 | テクスチャ | 用途の目安 |
 |---|---:|---:|---:|---|---|---|
-| `ちびBabylonさん.glb` | 36.48 MB | 499,976 | 427,087 | なし | 2048px PNG ×3 | オリジナル（原本） |
-| `ちびBabylonさん_lowpoly.glb` | 2.37 MB | 120,286 | 202,621 | meshopt | 1024px WebP ×3 | 高品質・高速デコード |
-| `ちびBabylonさん_lowpoly_draco.glb` | 1.69 MB | 120,286 | 205,849 | Draco | 1024px WebP ×3 | 高品質・最小サイズ |
-| `ちびBabylonさん_lowpoly_ultra.glb` | 0.54 MB | 15,000 | 11,251 | Draco | 1024px WebP ×3 | 超軽量（Web/モバイル向け） |
+| `models/ちびBabylonさん.glb` | 36.48 MB | 499,976 | 427,087 | なし | 2048px PNG ×3 | オリジナル（原本） |
+| `models/ちびBabylonさん_lowpoly.glb` | 2.37 MB | 120,286 | 202,621 | meshopt | 1024px WebP ×3 | 高品質・高速デコード |
+| `models/ちびBabylonさん_lowpoly_draco.glb` | 1.69 MB | 120,286 | 205,849 | Draco | 1024px WebP ×3 | 高品質・最小サイズ |
+| `models/ちびBabylonさん_lowpoly_ultra.glb` | 0.54 MB | 15,000 | 11,251 | Draco | 1024px WebP ×3 | 超軽量（Web/モバイル向け） |
 
 > サイズは 1MiB = 1,048,576 バイト換算。
 
@@ -22,6 +22,17 @@
 - テクスチャ 3 枚: baseColor（diffuse） / normal / metallic-roughness、いずれも 2048×2048 PNG
 - スキン・アニメーションなし
 - 生成元: Khronos glTF Blender I/O v4.3.47
+
+---
+
+## モデル比較ビューア
+
+Babylon.js で各モデルを読み込み、画質・サイズ・ポリゴン数・実測読み込み時間を並べて比較できる Web ビューア [`index.html`](index.html) を用意しています。読み込み済みのモデルは瞬時に切り替わるため、画質の A/B 比較ができます。
+
+- **ローカル**: リポジトリ直下で簡易サーバを起動して開きます（例: `python -m http.server` → `http://localhost:8000/`）。`file://` 直開きは CORS 制限で動きません。
+- **GitHub Pages**: リポジトリの Settings → Pages で `main` ブランチを公開すると、そのまま Web 上で閲覧できます。
+
+> Draco / meshopt デコーダは Babylon.js 公式 CDN から自動読み込みされるため、初回はネット接続が必要です。
 
 ---
 
