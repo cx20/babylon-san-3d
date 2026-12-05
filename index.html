@@ -99,9 +99,16 @@
   .model-btn {
     width: 100%; text-align: left; background: var(--panel-2);
     border: 1px solid var(--border); border-radius: 10px;
-    padding: 11px 13px; margin-bottom: 9px; cursor: pointer; color: var(--text);
+    padding: 9px 13px 9px 9px; margin-bottom: 9px; cursor: pointer; color: var(--text);
     transition: border-color .15s, background .15s;
+    display: flex; align-items: center; gap: 11px;
   }
+  .model-btn .mb-thumb {
+    width: 60px; height: 76px; flex-shrink: 0; object-fit: cover;
+    border-radius: 7px; border: 1px solid var(--border);
+    background: radial-gradient(ellipse at center, #232c3d 0%, #121722 85%);
+  }
+  .model-btn .mb-body { flex: 1; min-width: 0; }
   .model-btn:hover { border-color: var(--accent-2); }
   .model-btn.active { border-color: var(--accent); background: linear-gradient(180deg, rgba(187,70,75,.18), var(--panel-2)); }
   .model-btn .mb-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
@@ -183,6 +190,7 @@
 const MODELS = [
   {
     file: "ちびBabylonさん.glb",
+    thumb: "original.webp",
     label: "オリジナル",
     desc: "無圧縮 / 2048px PNG ×3",
     bytes: 38251408, sizeText: "36.48 MB", tri: 499976, vtx: 427087,
@@ -190,6 +198,7 @@ const MODELS = [
   },
   {
     file: "ちびBabylonさん_lowpoly.glb",
+    thumb: "lowpoly.webp",
     label: "ローポリ (meshopt)",
     desc: "高速デコード / WebP",
     bytes: 2483116, sizeText: "2.37 MB", tri: 120286, vtx: 202621,
@@ -197,6 +206,7 @@ const MODELS = [
   },
   {
     file: "ちびBabylonさん_lowpoly_draco.glb",
+    thumb: "lowpoly_draco.webp",
     label: "ローポリ (Draco)",
     desc: "高品質・最小 / WebP",
     bytes: 1767272, sizeText: "1.69 MB", tri: 120286, vtx: 205849,
@@ -204,6 +214,7 @@ const MODELS = [
   },
   {
     file: "ちびBabylonさん_lowpoly_ultra.glb",
+    thumb: "lowpoly_ultra.webp",
     label: "超軽量 (ultra)",
     desc: "Web/モバイル向け / WebP",
     bytes: 564860, sizeText: "0.54 MB", tri: 15000, vtx: 11251,
@@ -211,6 +222,7 @@ const MODELS = [
   },
 ];
 const MODELS_DIR = "./models/";
+const THUMBS_DIR = "./thumbnails/";
 
 // ---- デコーダ設定（明示的に CDN を指定して確実に動作させる）----
 if (window.BABYLON && BABYLON.DracoCompression) {
@@ -281,9 +293,12 @@ MODELS.forEach((m, i) => {
   btn.className = "model-btn";
   btn.dataset.i = i;
   btn.innerHTML =
+    `<img class="mb-thumb" src="${THUMBS_DIR}${m.thumb}" alt="" width="60" height="76" decoding="async">` +
+    `<div class="mb-body">` +
     `<div class="mb-top"><span class="mb-label">${m.label}</span><span class="mb-size">${m.sizeText}</span></div>` +
     `<div class="mb-desc">${m.desc}</div>` +
-    `<div class="mb-tags">${m.tags.map(t => `<span class="tag">${t}</span>`).join("")}</div>`;
+    `<div class="mb-tags">${m.tags.map(t => `<span class="tag">${t}</span>`).join("")}</div>` +
+    `</div>`;
   btn.addEventListener("click", () => selectModel(i));
   listEl.appendChild(btn);
 

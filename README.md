@@ -4,6 +4,17 @@
 
 オリジナルは約 **37MB** ありますが、ローポリ化・テクスチャ圧縮・メッシュ圧縮を組み合わせて、見た目をほぼ維持したまま最小 **0.54MB**（約1/68）まで削減しています。
 
+<table>
+  <tr>
+    <td align="center"><img src="thumbnails/original.webp" width="180" alt="オリジナル"><br><sub>オリジナル<br><b>36.48 MB</b></sub></td>
+    <td align="center"><img src="thumbnails/lowpoly.webp" width="180" alt="ローポリ (meshopt)"><br><sub>ローポリ (meshopt)<br><b>2.37 MB</b></sub></td>
+    <td align="center"><img src="thumbnails/lowpoly_draco.webp" width="180" alt="ローポリ (Draco)"><br><sub>ローポリ (Draco)<br><b>1.69 MB</b></sub></td>
+    <td align="center"><img src="thumbnails/lowpoly_ultra.webp" width="180" alt="超軽量 (ultra)"><br><sub>超軽量 (ultra)<br><b>0.54 MB</b></sub></td>
+  </tr>
+</table>
+
+> サムネイルは各 GLB を Babylon.js（ビューアと同じライティング）で実際に描画したものです。
+
 ---
 
 ## ファイル一覧
