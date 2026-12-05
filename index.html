@@ -262,6 +262,15 @@ const MODELS = [
     bytes: 226856, sizeText: "0.22 MB", tri: 14944, vtx: 10529,
     tags: ["Draco", "15k poly", "スキニング"],
   },
+  {
+    file: "大人Babylonさん_procedural.glb",
+    thumb: "adult_procedural.webp",
+    heading: "コード生成版（大人バージョン）",
+    label: "大人 コード生成 (スキニング)", listLabel: "フル (スキニング)",
+    desc: "Playground のコードから生成 / 61ボーン",
+    bytes: 13038364, sizeText: "12.43 MB", tri: 429762, vtx: 230957,
+    tags: ["スキニング", "アニメーション ×8"],
+  },
 ];
 const MODELS_DIR = "./models/";
 const THUMBS_DIR = "./thumbnails/";
@@ -298,6 +307,8 @@ camera.autoRotationBehavior.idleRotationSpeed = 0.35;
 
 const hemi = new BABYLON.HemisphericLight("hemi", new BABYLON.Vector3(0, 1, 0), scene);
 hemi.intensity = 0.9;
+// 下向きの面(股下・あごの下など)が真っ黒に落ちないよう、地面側からの照り返しを入れる
+hemi.groundColor = BABYLON.Color3.FromHexString("#7a8088");
 const dir = new BABYLON.DirectionalLight("dir", new BABYLON.Vector3(-0.4, -1, -0.6), scene);
 dir.intensity = 1.1;
 
@@ -425,14 +436,26 @@ function applyWireframe(meshes) {
 }
 
 // ---- アニメーション（スキニング付きモデル用）----
-const ANIM_LABELS = { idle: "待機", walk: "歩行", run: "走行", wave: "手振り", grip: "握る" };
+const ANIM_LABELS = {
+  idle: "待機", walk: "歩行", run: "走行", wave: "手振り", grip: "握る",
+  lift: "持ち上げる", put: "置く", carry: "箱を持つ", carryWalk: "箱を運ぶ",
+};
+// 繰り返さないクリップ（glTF にはループ指定が無いのでビューア側で決める）: 終わったら次のクリップへ。null なら最後の姿勢で止まる
+const ANIM_ONCE = { lift: "carry", put: null };
 const animsEl = document.getElementById("anims");
 let lastAnim = null;    // 直前のモデルで再生していたクリップ名と再生位置
 
 function playAnim(entry, name) {
+  const token = entry.token = (entry.token || 0) + 1; // 停止や切り替えで古い「再生終了」通知を無効にする
   entry.anims.forEach(g => g.stop());
   const group = entry.anims.find(g => g.name === name);
-  if (group) group.start(true);
+  const once = name in ANIM_ONCE;
+  if (group) {
+    group.start(!once);
+    if (once) group.onAnimationGroupEndObservable.addOnce(() => {
+      if (entry.token === token && ANIM_ONCE[name]) playAnim(entry, ANIM_ONCE[name]);
+    });
+  }
   entry.anim = name;
   animsEl.querySelectorAll("button").forEach(b => b.classList.toggle("active", b.dataset.name === name));
 }
@@ -466,6 +489,7 @@ function hideModel(entry) {
     ? { name: playing.name, frame: playing.animatables[0] ? playing.animatables[0].masterFrame : playing.from }
     : null;
   entry.root.setEnabled(false);
+  entry.token = (entry.token || 0) + 1;
   entry.anims.forEach(g => g.stop());
 }
 
