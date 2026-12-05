@@ -4,6 +4,7 @@
 本件では最終的に **37MB → 0.54MB（約1/68）** を、UV崩れなし・バリデーションエラー0で達成した。
 
 - 対象: 静的モデル（スキン・アニメーションなし）、1メッシュ / 1マテリアル / PBRテクスチャ3枚
+- スキン・アニメーション付きモデル（コード生成版）の場合は「[11. スキン付きモデルの軽量化](#11-スキン付きモデルの軽量化コード生成版)」
 - 最重要ノウハウは「[6. 極限ローポリ化とUV割れ問題](#6-極限ローポリ化とuv割れ問題最重要)」
 
 ---
@@ -276,3 +277,267 @@ console.log('wrote', OUT);
 - [ ] 圧縮は用途で選ぶ: サイズ最小=**Draco** / デコード高速=**meshopt**
 - [ ] 最後に **glTF Validator でエラー0・警告0** を確認
 - [ ] さらに完璧にしたい場合は、ローポリ用にUVを展開し直して**テクスチャをベイクし直す**（Blender等）— 本手法は既存UVを流用する範囲での最善
+
+---
+
+## 11. スキン付きモデルの軽量化（コード生成版）
+
+`ちびBabylonさん_procedural.glb`（スキン 1 / 61 ジョイント / アニメーション 5 / 24 メッシュ / 381,912 ポリゴン / 10.97MB）を、アニメーションを保ったまま **0.22MB（約1/50）** まで軽量化した手順。
+
+### 静的モデルとの違い
+
+- **サイズの主因は頂点データ**。テクスチャは目・口などの小さな PNG 5 枚（約 0.1MB）だけなので、テクスチャ圧縮の効果は小さい。
+- **簡略化はバインド姿勢の形しか見ない**。真っ直ぐな袖や脚は「輪切りの頂点が無くても形が変わらない」と判断されるので、関節まわりの頂点が消えて曲げたときに潰れるおそれがある。
+- 部品が非常に多い（髪の房・指・縫い目など）。メッシュごとに同じ比率で削ると、細かい部品に無駄にポリゴンが残る。
+- スキンの重み（`JOINTS_0` / `WEIGHTS_0`）は、残った頂点のものをそのまま使えばよい（簡略化は既存の頂点を選ぶだけで、新しい頂点は作らない）。
+
+### 方針: アニメーションの姿勢を簡略化に見せる
+
+いくつかの姿勢（走行 4 コマ・手振り・握る）で各頂点をスキニングした位置を計算し、**頂点属性として** `simplifyWithAttributes` に渡す。
+
+- 剛体的に動くだけの部分は、どの姿勢でも位置が線形に決まるので誤差が増えず、従来どおり削れる
+- **曲がる関節まわりだけ**が「削ると姿勢時の形が崩れる」と評価され、自動的に頂点が残る
+
+あわせて行うこと:
+
+1. **結合**: 位置・UV・スキンの重みが一致し、法線の向きが近い（25° 以内）頂点だけを結合。筒の継ぎ目で簡略化が止まるのを防ぎつつ、キャップの縁などのハードエッジは残す。残った頂点の法線は元の値（結合分は平均）をそのまま使えるので、再計算は不要
+2. **全メッシュをまとめて 1 回で簡略化**: メッシュごとに比率を決めるのではなく、全体の目標ポリゴン数だけを与える。誤差の小さいところから削られるので、配分が自動で決まる
+3. **目・口などの小片は別枠**: 顔の表面からわずかに浮かせて貼ってあるため、削りすぎると顔にめり込む。浮かせ幅（0.008〜0.012）より十分小さい許容誤差（0.002）で個別に簡略化する。lowpoly では触らない
+
+> 参考: 標準の `gltf-transform simplify --ratio 0.04 --error 0.01` も試したところ、約 19,000 ポリゴンで止まり、走行姿勢の膝に目立つ潰れは出なかった。このモデルでは姿勢の考慮は「必須」ではなく保険で、独自スクリプトの実利は、全体での配分・小片の個別扱い・継ぎ目の結合によって、より少ないポリゴン数まで安全に下げられる点にある。
+
+### 圧縮時の注意
+
+- **meshopt は `--quantization-volume scene` を付ける**。既定（`mesh`）だとメッシュごとに量子化の範囲が変わり、その補正が逆バインド行列に入るため、**スキンがメッシュの数（24 個）に複製される**。`scene` なら 1 個のまま
+- テクスチャは小さいのでリサイズ不要。WebP 化だけ行う
+
+### 再現手順
+
+```bash
+# _procedural_lowpoly（10万ポリゴン / meshopt / 0.58MB）と _procedural_lowpoly_draco（Draco / 0.47MB）
+node tools/skinSimplify.mjs procedural.glb p1.glb --target 100000 --error 0.004
+npx gltf-transform webp    p1.glb p2.glb --quality 80
+npx gltf-transform meshopt p2.glb procedural_lowpoly.glb --quantization-volume scene
+npx gltf-transform draco   p2.glb procedural_lowpoly_draco.glb
+
+# _procedural_lowpoly_ultra（1.5万ポリゴン / Draco / 0.22MB）
+node tools/skinSimplify.mjs procedural.glb u1.glb --target 15000 --error 0.05 --patch-error 0.002
+npx gltf-transform webp  u1.glb u2.glb --quality 85
+npx gltf-transform draco u2.glb procedural_lowpoly_ultra.glb
+```
+
+`--error` はモデルのローカル単位（身長 約 4.4）での許容誤差。実際の誤差は lowpoly で 0.0013、ultra で 0.012 だった。
+
+| 版 | ポリゴン | サイズ | 手法の要点 |
+|---|---:|---:|---|
+| procedural | 381,912 | 10.97 MB | — |
+| procedural_lowpoly | 99,995 | 0.58 MB | 姿勢考慮の簡略化 + WebP + meshopt |
+| procedural_lowpoly_draco | 99,995 | 0.47 MB | 姿勢考慮の簡略化 + WebP + Draco |
+| **procedural_lowpoly_ultra** | **14,944** | **0.22 MB** | **姿勢考慮の簡略化（小片も個別に簡略化）+ WebP + Draco** |
+
+### 検証
+
+バリデータ（エラー0・警告0）に加えて、**アニメーションの姿勢で描画して確認する**。バインド姿勢だけ見ても関節の潰れは分からない。走行の膝、手振りの肘と肩、握った指、横から見た目・口の小片のめり込みを確認した。
+
+#### `tools/skinSimplify.mjs`
+```js
+// スキン付きモデル用の簡略化。
+//   node skinSimplify.mjs in.glb out.glb --target 100000 --error 0.004 [--normal-deg 25] [--patch-error 0]
+//
+// 要点:
+//  1. 位置・UV・スキンの重みが一致し、法線の向きが近い頂点だけを結合（継ぎ目で簡略化が止まるのを防ぐ）
+//  2. アニメーションのいくつかの姿勢でスキニングした頂点位置を「属性」として簡略化に渡す
+//     → バインド姿勢では真っ直ぐな袖や脚でも、曲がる関節まわりの頂点が残る
+//  3. 全プリミティブを 1 回の簡略化にまとめる → ポリゴンの配分が誤差に応じて自動で決まる
+//  4. テクスチャ付きの小片（目・口など）は別枠で、顔の表面から離れすぎない誤差に抑える
+import { NodeIO } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { prune, dedup } from '@gltf-transform/functions';
+import { MeshoptSimplifier } from 'meshoptimizer';
+
+const argv = process.argv.slice(2);
+const [INPUT, OUT] = argv;
+const opt = (name, def) => { const i = argv.indexOf('--' + name); return i < 0 ? def : argv[i + 1]; };
+const TARGET = parseInt(opt('target', '100000'), 10);          // 目標の総三角形数
+const ERROR = parseFloat(opt('error', '0.004'));               // 許容誤差（モデルのローカル単位）
+const NORMAL_DEG = parseFloat(opt('normal-deg', '25'));        // この角度以内の法線は同じ頂点として結合
+const PATCH_ERROR = parseFloat(opt('patch-error', '0'));       // テクスチャ付き小片の許容誤差（0 = 簡略化しない）
+const POSES = opt('poses', 'run:0,run:0.25,run:0.5,run:0.75,wave:0.3,grip:0.5').split(',').map(s => s.split(':'));
+const POSE_WEIGHT = 0.5, UV_WEIGHT = 0.5;
+
+await MeshoptSimplifier.ready;
+const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
+const doc = await io.read(INPUT);
+const root = doc.getRoot();
+
+// ---- 4x4 行列（列優先）----
+const mul = (a, b) => { const o = new Array(16).fill(0); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k]; return o; };
+function invert(m) {
+  const a = [m.slice(0, 4), m.slice(4, 8), m.slice(8, 12), m.slice(12, 16)]; // 列ベクトル
+  const M = [0, 1, 2, 3].map(r => [a[0][r], a[1][r], a[2][r], a[3][r], ...[0, 1, 2, 3].map(c => (c === r ? 1 : 0))]);
+  for (let i = 0; i < 4; i++) {
+    let p = i; for (let r = i + 1; r < 4; r++) if (Math.abs(M[r][i]) > Math.abs(M[p][i])) p = r;
+    [M[i], M[p]] = [M[p], M[i]];
+    const d = M[i][i]; for (let c = 0; c < 8; c++) M[i][c] /= d;
+    for (let r = 0; r < 4; r++) if (r !== i) { const f = M[r][i]; for (let c = 0; c < 8; c++) M[r][c] -= f * M[i][c]; }
+  }
+  const o = new Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c * 4 + r] = M[r][4 + c]; return o;
+}
+
+// ---- アニメーションの姿勢ごとのスキン行列 ----
+const skin = root.listSkins()[0];
+const joints = skin.listJoints();
+const ibm = skin.getInverseBindMatrices().getArray();
+const skeletonRoot = skin.getSkeleton() || joints[0];
+const frameInv = skeletonRoot.getParentNode() ? invert(skeletonRoot.getParentNode().getWorldMatrix()) : null;
+function skinMatrices() {
+  return joints.map((j, k) => {
+    let m = mul(j.getWorldMatrix(), Array.from(ibm.subarray(k * 16, k * 16 + 16)));
+    if (frameInv) m = mul(frameInv, m);
+    return m;
+  });
+}
+function sample(sampler, t, size) {
+  const times = sampler.getInput().getArray(), values = sampler.getOutput().getArray();
+  let i = 0; while (i < times.length - 2 && times[i + 1] < t) i++;
+  const t0 = times[i], t1 = times[Math.min(i + 1, times.length - 1)];
+  const f = t1 > t0 ? Math.min(1, Math.max(0, (t - t0) / (t1 - t0))) : 0;
+  const a = values.subarray(i * size, i * size + size), b = values.subarray((i + 1) * size, (i + 1) * size + size);
+  let sign = 1;
+  if (size === 4 && a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0) sign = -1;
+  const o = Array.from(a, (v, k) => v + (sign * b[k] - v) * f);
+  if (size === 4) { const l = Math.hypot(...o); return o.map(v => v / l); }
+  return o;
+}
+const saved = root.listNodes().map(n => [n, n.getTranslation(), n.getRotation(), n.getScale()]);
+const restore = () => saved.forEach(([n, t, r, s]) => n.setTranslation(t).setRotation(r).setScale(s));
+const restDev = Math.max(...skinMatrices().flatMap(m => m.map((v, i) => Math.abs(v - (i % 5 === 0 ? 1 : 0)))));
+console.log(`joints ${joints.length}, rest-pose skin matrix deviation ${restDev.toExponential(2)}`);
+const poseMatrices = POSES.map(([name, tn]) => {
+  const anim = root.listAnimations().find(a => a.getName() === name);
+  if (!anim) throw new Error('animation not found: ' + name);
+  const duration = Math.max(...anim.listSamplers().map(s => s.getInput().getMax([])[0]));
+  for (const ch of anim.listChannels()) {
+    const node = ch.getTargetNode(), path = ch.getTargetPath();
+    if (path === 'rotation') node.setRotation(sample(ch.getSampler(), tn * duration, 4));
+    else if (path === 'translation') node.setTranslation(sample(ch.getSampler(), tn * duration, 3));
+    else if (path === 'scale') node.setScale(sample(ch.getSampler(), tn * duration, 3));
+  }
+  const m = skinMatrices();
+  restore();
+  return m;
+});
+const K = poseMatrices.length, ASTRIDE = K * 3 + 2;
+
+// ---- プリミティブごとに頂点を結合 ----
+const cosT = Math.cos(NORMAL_DEG * Math.PI / 180);
+const prims = [];
+let srcTris = 0, srcVerts = 0;
+for (const mesh of root.listMeshes()) for (const prim of mesh.listPrimitives()) {
+  const pos = prim.getAttribute('POSITION').getArray();
+  const hasNormal = !!prim.getAttribute('NORMAL'); // unlit の小片は法線を持たない
+  const nor = hasNormal ? prim.getAttribute('NORMAL').getArray() : new Float32Array(pos.length).map((_, i) => (i % 3 === 2 ? 1 : 0));
+  const uvAcc = prim.getAttribute('TEXCOORD_0'), uv = uvAcc ? uvAcc.getArray() : null;
+  const jo = prim.getAttribute('JOINTS_0').getArray();
+  const wAcc = prim.getAttribute('WEIGHTS_0');
+  const we = new Float32Array(jo.length); for (let i = 0; i < jo.length / 4; i++) { const e = wAcc.getElement(i, []); we.set(e, i * 4); }
+  const idx = prim.getIndices().getArray();
+  const vc = pos.length / 3;
+  srcTris += idx.length / 3; srcVerts += vc;
+
+  const tol = 2e-5, groups = new Map(), remap = new Uint32Array(vc), rep = [], nsum = [];
+  for (let i = 0; i < vc; i++) {
+    let key = Math.round(pos[i * 3] / tol) + '_' + Math.round(pos[i * 3 + 1] / tol) + '_' + Math.round(pos[i * 3 + 2] / tol);
+    if (uv) key += '|' + Math.round(uv[i * 2] * 1e4) + '_' + Math.round(uv[i * 2 + 1] * 1e4);
+    for (let k = 0; k < 4; k++) if (we[i * 4 + k] > 0) key += '|' + jo[i * 4 + k] + ':' + Math.round(we[i * 4 + k] * 1e3);
+    let list = groups.get(key); if (!list) groups.set(key, list = []);
+    let hit = -1;
+    for (const n of list) { const r = rep[n]; if (nor[r * 3] * nor[i * 3] + nor[r * 3 + 1] * nor[i * 3 + 1] + nor[r * 3 + 2] * nor[i * 3 + 2] >= cosT) { hit = n; break; } }
+    if (hit < 0) { hit = rep.length; rep.push(i); nsum.push([0, 0, 0]); list.push(hit); }
+    nsum[hit][0] += nor[i * 3]; nsum[hit][1] += nor[i * 3 + 1]; nsum[hit][2] += nor[i * 3 + 2];
+    remap[i] = hit;
+  }
+  const wc = rep.length;
+  const P = new Float32Array(wc * 3), N = new Float32Array(wc * 3), U = uv ? new Float32Array(wc * 2) : null;
+  const J = new Uint8Array(wc * 4), W = new Float32Array(wc * 4), A = new Float32Array(wc * ASTRIDE);
+  for (let n = 0; n < wc; n++) {
+    const o = rep[n];
+    P.set(pos.subarray(o * 3, o * 3 + 3), n * 3);
+    const l = Math.hypot(...nsum[n]) || 1; N.set(nsum[n].map(v => v / l), n * 3);
+    if (U) U.set(uv.subarray(o * 2, o * 2 + 2), n * 2);
+    J.set(jo.subarray(o * 4, o * 4 + 4), n * 4); W.set(we.subarray(o * 4, o * 4 + 4), n * 4);
+    const x = P[n * 3], y = P[n * 3 + 1], z = P[n * 3 + 2];
+    for (let p = 0; p < K; p++) {
+      let px = 0, py = 0, pz = 0;
+      for (let k = 0; k < 4; k++) {
+        const w = W[n * 4 + k]; if (!w) continue;
+        const m = poseMatrices[p][J[n * 4 + k]];
+        px += w * (m[0] * x + m[4] * y + m[8] * z + m[12]);
+        py += w * (m[1] * x + m[5] * y + m[9] * z + m[13]);
+        pz += w * (m[2] * x + m[6] * y + m[10] * z + m[14]);
+      }
+      A[n * ASTRIDE + p * 3] = px; A[n * ASTRIDE + p * 3 + 1] = py; A[n * ASTRIDE + p * 3 + 2] = pz;
+    }
+    if (U) { A[n * ASTRIDE + K * 3] = U[n * 2]; A[n * ASTRIDE + K * 3 + 1] = U[n * 2 + 1]; }
+  }
+  const I = new Uint32Array(idx.length); for (let i = 0; i < idx.length; i++) I[i] = remap[idx[i]];
+  // 結合でつぶれた三角形を除く
+  const keep = []; for (let f = 0; f < I.length; f += 3) if (I[f] !== I[f + 1] && I[f + 1] !== I[f + 2] && I[f] !== I[f + 2]) keep.push(I[f], I[f + 1], I[f + 2]);
+  prims.push({ mesh, prim, wc, P, N, U, J, W, A, I: new Uint32Array(keep), patch: !!uv, hasNormal });
+}
+
+// ---- 簡略化 ----
+function simplify(group, targetTris, error) {
+  let vTotal = 0, iTotal = 0;
+  for (const g of group) { g.vStart = vTotal; vTotal += g.wc; iTotal += g.I.length; }
+  const P = new Float32Array(vTotal * 3), A = new Float32Array(vTotal * ASTRIDE), I = new Uint32Array(iTotal);
+  let io2 = 0;
+  for (const g of group) { P.set(g.P, g.vStart * 3); A.set(g.A, g.vStart * ASTRIDE); for (let i = 0; i < g.I.length; i++) I[io2++] = g.I[i] + g.vStart; }
+  // 属性はスケーリングされないので、位置と同じ尺度（メッシュの大きさ = 1）に合わせる
+  const scale = MeshoptSimplifier.getScale(P, 3);
+  for (let v = 0; v < vTotal; v++) for (let k = 0; k < K * 3; k++) A[v * ASTRIDE + k] /= scale;
+  const weights = [...new Array(K * 3).fill(POSE_WEIGHT), UV_WEIGHT, UV_WEIGHT];
+  let t = Math.max(0, Math.min(targetTris * 3, I.length)); t -= t % 3;
+  const [dst, err] = MeshoptSimplifier.simplifyWithAttributes(I, P, 3, A, ASTRIDE, weights, null, t, error, ['ErrorAbsolute']);
+  for (const g of group) g.out = [];
+  let gi = 0;
+  for (let f = 0; f < dst.length; f += 3) {
+    while (dst[f] >= group[gi].vStart + group[gi].wc) gi++;
+    while (dst[f] < group[gi].vStart) gi--;
+    const g = group[gi]; g.out.push(dst[f] - g.vStart, dst[f + 1] - g.vStart, dst[f + 2] - g.vStart);
+  }
+  return [dst.length / 3, err];
+}
+const body = prims.filter(p => !p.patch), patches = prims.filter(p => p.patch);
+let patchTris = patches.reduce((s, p) => s + p.I.length / 3, 0);
+if (PATCH_ERROR > 0) { const [n, e] = simplify(patches, 0, PATCH_ERROR); console.log(`patches: ${patchTris} -> ${n} tris (error ${e.toFixed(5)})`); patchTris = n; }
+else for (const p of patches) p.out = Array.from(p.I);
+const weldedTris = body.reduce((s, p) => s + p.I.length / 3, 0), weldedVerts = body.reduce((s, p) => s + p.wc, 0);
+const [bodyTris, bodyErr] = simplify(body, TARGET - patchTris, ERROR);
+console.log(`source ${srcTris} tris / ${srcVerts} verts; welded body ${weldedTris} tris / ${weldedVerts} verts`);
+console.log(`body: -> ${bodyTris} tris (error ${bodyErr.toFixed(5)}); total ${bodyTris + patchTris} tris`);
+
+// ---- 書き戻し ----
+const buffer = root.listBuffers()[0];
+let outVerts = 0;
+for (const g of prims) {
+  if (!g.out.length) { // 部品ごと消えたメッシュはノードごと外す
+    for (const node of root.listNodes()) if (node.getMesh() === g.mesh) node.dispose();
+    g.mesh.dispose(); console.log('removed empty mesh:', g.mesh.getName()); continue;
+  }
+  const map = new Map(), order = [];
+  const fi = g.out.map(v => { let n = map.get(v); if (n === undefined) { n = order.length; map.set(v, n); order.push(v); } return n; });
+  const pick = (src, size, Type) => { const o = new Type(order.length * size); order.forEach((v, n) => { for (let k = 0; k < size; k++) o[n * size + k] = src[v * size + k]; }); return o; };
+  const acc = (type, array) => doc.createAccessor().setType(type).setBuffer(buffer).setArray(array);
+  g.prim.setAttribute('POSITION', acc('VEC3', pick(g.P, 3, Float32Array)));
+  if (g.hasNormal) g.prim.setAttribute('NORMAL', acc('VEC3', pick(g.N, 3, Float32Array)));
+  if (g.U) g.prim.setAttribute('TEXCOORD_0', acc('VEC2', pick(g.U, 2, Float32Array)));
+  g.prim.setAttribute('JOINTS_0', acc('VEC4', pick(g.J, 4, Uint8Array)));
+  g.prim.setAttribute('WEIGHTS_0', acc('VEC4', pick(g.W, 4, Float32Array)));
+  g.prim.setIndices(acc('SCALAR', order.length > 65535 ? new Uint32Array(fi) : new Uint16Array(fi)));
+  outVerts += order.length;
+}
+await doc.transform(prune(), dedup());
+await io.write(OUT, doc);
+console.log(`wrote ${OUT}: ${bodyTris + patchTris} tris / ${outVerts} verts`);
+```

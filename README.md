@@ -36,9 +36,63 @@
 
 ---
 
+## コード生成版（スキニングアニメーション付き）
+
+モデリングツールを使わず **Babylon.js のコードだけ** で組み立てた「ちびBabylonさん」を、スキニングアニメーション付きの glTF (GLB) として書き出したものです。
+
+元のコード: [Babylon.js Playground #QRWLX9#35](https://playground.babylonjs.com/#QRWLX9#35)
+
+<table>
+  <tr>
+    <td align="center"><img src="thumbnails/procedural.webp" width="180" alt="フル"><br><sub>フル<br><b>10.97 MB</b></sub></td>
+    <td align="center"><img src="thumbnails/procedural_lowpoly.webp" width="180" alt="ローポリ (meshopt)"><br><sub>ローポリ (meshopt)<br><b>0.58 MB</b></sub></td>
+    <td align="center"><img src="thumbnails/procedural_lowpoly_draco.webp" width="180" alt="ローポリ (Draco)"><br><sub>ローポリ (Draco)<br><b>0.47 MB</b></sub></td>
+    <td align="center"><img src="thumbnails/procedural_lowpoly_ultra.webp" width="180" alt="超軽量 (ultra)"><br><sub>超軽量 (ultra)<br><b>0.22 MB</b></sub></td>
+  </tr>
+</table>
+
+| ファイル | サイズ | ポリゴン数 | 頂点数 | メッシュ圧縮 | テクスチャ | 用途の目安 |
+|---|---:|---:|---:|---|---|---|
+| `models/ちびBabylonさん_procedural.glb` | 10.97 MB | 381,912 | 206,583 | なし | PNG ×5 | フル（書き出したまま） |
+| `models/ちびBabylonさん_procedural_lowpoly.glb` | 0.58 MB | 99,995 | 53,564 | meshopt | WebP ×5 | 高品質・高速デコード |
+| `models/ちびBabylonさん_procedural_lowpoly_draco.glb` | 0.47 MB | 99,995 | 53,716 | Draco | WebP ×5 | 高品質・最小サイズ |
+| `models/ちびBabylonさん_procedural_lowpoly_ultra.glb` | 0.22 MB | 14,944 | 10,529 | Draco | WebP ×5 | 超軽量（Web/モバイル向け） |
+
+どの版もスケルトンと 5 つのアニメーションをそのまま持っています。軽量版は関節が曲がる姿勢も考慮して簡略化しており、最小の ultra（フルの 約1/50）でも走行・手振り・握るの各姿勢で肘や膝が崩れないことを確認しています。手順は [SKILL.md](SKILL.md) の「11. スキン付きモデルの軽量化」にまとめています。
+
+### フル版の構成
+
+| 項目 | 内容 |
+|---|---|
+| メッシュ | 24（マテリアル単位で結合済み） |
+| マテリアル | 23（PBR 18 ＋ unlit 5: 目 ×2・チーク・口・ワッペン） |
+| テクスチャ | PNG 5 枚（目 ×2・チーク・口・ワッペン、合計 約 0.1 MB） |
+| スケルトン | 61 ジョイント（Dude 互換の 58 本 ＋ ポニーテール 3 本） |
+| アニメーション | `idle` 3.0 秒 / `walk` 1.2 秒 / `run` 0.72 秒 / `wave` 2.0 秒 / `grip` 3.0 秒（いずれもループ用） |
+| 使用拡張 | `KHR_materials_unlit` のみ（軽量版はこれに加えて、上の「ビューア対応について」と同じ拡張を使用） |
+
+### 書き出し方
+
+Playground のコードをヘッドレスブラウザ上でそのまま実行し、Babylon.js の glTF エクスポータ（`GLTF2Export.GLBAsync`）で書き出したあと、`@gltf-transform` で後処理しています。
+
+- **ボーン → ジョイントノード**: ボーンごとに `TransformNode` を作ってリンクし、ボーン向けのアニメーションをそのノード向けに付け替え
+- **向きと大きさ**: ルートノード `BabylonSan` に 180° 回転（glTF の慣例どおり +Z が正面）と 0.4 倍スケール（身長 約 1.76 m）を設定。頂点やボーンの数値自体は元のコードのまま
+- **目・口・チーク・ワッペン**: コードで描いた `DynamicTexture` を PNG として埋め込み、`KHR_materials_unlit` のマテリアルに変換
+- **後処理**: 未使用バッファの除去、重複データの統合、冗長なキーフレームの間引き
+
+フル版・軽量版とも、Khronos 公式 glTF Validator で **エラー0・警告0** を確認済みです。
+
+### GLB に含まれないもの
+
+- まばたき・ウィンク・口の開閉（実行時にテクスチャを描き直す仕組みのため。GLB は「目を開けた微笑み」で固定）
+- 透視・骨格のみ表示用の解剖モデル、台座、リグ線
+- ライト・カメラ・トーンマッピング（ACES）の設定。このため色の濃さや明るさは表示する側のライティングに左右され、Playground とは少し違って見えます
+
+---
+
 ## モデル比較ビューア
 
-Babylon.js で各モデルを読み込み、画質・サイズ・ポリゴン数・実測読み込み時間を並べて比較できる Web ビューア [`index.html`](index.html) を用意しています。読み込み済みのモデルは瞬時に切り替わるため、画質の A/B 比較ができます。
+Babylon.js で各モデルを読み込み、画質・サイズ・ポリゴン数・実測読み込み時間を並べて比較できる Web ビューア [`index.html`](index.html) を用意しています。読み込み済みのモデルは瞬時に切り替わるため、画質の A/B 比較ができます。コード生成版を選ぶと、アニメーション（待機・歩行・走行・手振り・握る）の切り替えボタンが表示されます。
 
 - **ローカル**: リポジトリ直下で簡易サーバを起動して開きます（例: `python -m http.server` → `http://localhost:8000/`）。`file://` 直開きは CORS 制限で動きません。
 - **GitHub Pages**: リポジトリの Settings → Pages で `main` ブランチを公開すると、そのまま Web 上で閲覧できます。
