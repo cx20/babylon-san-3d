@@ -335,9 +335,47 @@ npx gltf-transform draco u2.glb procedural_lowpoly_ultra.glb
 | procedural_lowpoly_draco | 99,995 | 0.47 MB | 姿勢考慮の簡略化 + WebP + Draco |
 | **procedural_lowpoly_ultra** | **14,944** | **0.22 MB** | **姿勢考慮の簡略化（小片も個別に簡略化）+ WebP + Draco** |
 
+### 別のモデルへの適用（大人バージョン）
+
+`大人Babylonさん_procedural.glb`（61 ジョイント / アニメーション 8 / 本体 30 メッシュ ＋ 段ボール箱 / 429,762 ポリゴン / 12.43MB）にも同じ手順を使った。モデルが変わると調整が要る点:
+
+- **許容誤差はモデルの単位に合わせる**。`--error` は絶対値なので、身長 約 4.4 のちび版の値をそのまま使うと、メートル単位（身長 1.62）のモデルでは緩すぎる。身長比で 0.004 → 0.0015、0.05 → 0.018 に直した
+- **小片の許容誤差は「浮かせ幅」から決める**。目・口は顔から 0.0014〜0.0022 m しか浮いていないので、`--patch-error 0.0004`
+- **姿勢は `--poses` でそのモデルのクリップから選ぶ**。深くしゃがむ `lift` と、肘を曲げて抱える `carry` を加えた。簡略化に渡せる属性は 32 個まで（姿勢 1 つで 3 個、UV で 2 個）なので、姿勢は最大 10 個
+- **スキンの無い部品は触らない**。段ボール箱（74 ポリゴン）は `JOINTS_0` を持たないので、スクリプト側で対象から外した
+- **Draco はアニメーションを圧縮しない**。クリップが 8 本あると、キーフレーム（回転は 32bit 浮動小数 ×4）がそのまま残って目立つ。回転のキーを 16bit の正規化整数に直してから Draco を掛ける（glTF 本体仕様の範囲内で、拡張は不要。精度は 1/32767 で、キーフレーム間引きの許容値 0.0001 より細かい）。meshopt は同じことを自動で行うので不要
+
+```bash
+POSES=run:0,run:0.25,run:0.5,run:0.75,wave:0.3,lift:0.3,lift:0.45,carry:0.5
+
+# _procedural_lowpoly（10万ポリゴン / meshopt / 0.70MB）と _procedural_lowpoly_draco（Draco / 0.60MB）
+node tools/skinSimplify.mjs adult.glb p1.glb --target 100000 --error 0.0015 --poses $POSES
+npx gltf-transform webp    p1.glb p2.glb --quality 80
+npx gltf-transform meshopt p2.glb adult_lowpoly.glb --quantization-volume scene
+node tools/animQuantize.mjs p2.glb p3.glb
+npx gltf-transform draco   p3.glb adult_lowpoly_draco.glb
+
+# _procedural_lowpoly_ultra（1.5万ポリゴン / Draco / 0.34MB）
+node tools/skinSimplify.mjs adult.glb u1.glb --target 15000 --error 0.018 --patch-error 0.0004 --poses $POSES
+npx gltf-transform webp  u1.glb u2.glb --quality 85
+node tools/animQuantize.mjs u2.glb u3.glb
+npx gltf-transform draco u3.glb adult_lowpoly_ultra.glb
+```
+
+実際の誤差は lowpoly で 0.0003 m、ultra で 0.0024 m だった。
+
+| 版 | ポリゴン | サイズ | 回転キーを 16bit にしない場合 |
+|---|---:|---:|---:|
+| adult procedural | 429,762 | 12.43 MB | — |
+| adult procedural_lowpoly | 99,995 | 0.70 MB | （meshopt が自動で実施） |
+| adult procedural_lowpoly_draco | 99,995 | 0.60 MB | 0.66 MB |
+| **adult procedural_lowpoly_ultra** | **14,910** | **0.34 MB** | 0.40 MB |
+
+**ultra の下限はアニメーションで決まる**。0.34MB の内訳は、アニメーション 約 0.19MB（キーフレーム 0.09MB ＋ チャンネルやアクセサの定義 JSON 0.10MB）、テクスチャ 0.03MB で、形状は 0.1MB 未満。ポリゴンをさらに減らしてもほとんど縮まない。もっと小さくしたい場合はアニメーション側を削る（`gltf-transform resample --tolerance 0.001` を足すと 0.31MB になることは確認したが、動きが変わるので採用していない。クリップの数を減らすのが最も効く）。
+
 ### 検証
 
-バリデータ（エラー0・警告0）に加えて、**アニメーションの姿勢で描画して確認する**。バインド姿勢だけ見ても関節の潰れは分からない。走行の膝、手振りの肘と肩、握った指、横から見た目・口の小片のめり込みを確認した。
+バリデータ（エラー0・警告0）に加えて、**アニメーションの姿勢で描画して確認する**。バインド姿勢だけ見ても関節の潰れは分からない。走行の膝、手振りの肘と肩、握った指、横から見た目・口の小片のめり込みを確認した。大人バージョンでは、しゃがんで箱を持ち上げる姿勢と、箱を抱えた手元も確認した。
 
 #### `tools/skinSimplify.mjs`
 ```js
@@ -433,7 +471,9 @@ const K = poseMatrices.length, ASTRIDE = K * 3 + 2;
 const cosT = Math.cos(NORMAL_DEG * Math.PI / 180);
 const prims = [];
 let srcTris = 0, srcVerts = 0;
+let rigidTris = 0, rigidVerts = 0; // スキンの無い部品（小道具など）は元から軽いので触らない
 for (const mesh of root.listMeshes()) for (const prim of mesh.listPrimitives()) {
+  if (!prim.getAttribute('JOINTS_0')) { rigidTris += prim.getIndices().getCount() / 3; rigidVerts += prim.getAttribute('POSITION').getCount(); continue; }
   const pos = prim.getAttribute('POSITION').getArray();
   const hasNormal = !!prim.getAttribute('NORMAL'); // unlit の小片は法線を持たない
   const nor = hasNormal ? prim.getAttribute('NORMAL').getArray() : new Float32Array(pos.length).map((_, i) => (i % 3 === 2 ? 1 : 0));
@@ -513,13 +553,13 @@ let patchTris = patches.reduce((s, p) => s + p.I.length / 3, 0);
 if (PATCH_ERROR > 0) { const [n, e] = simplify(patches, 0, PATCH_ERROR); console.log(`patches: ${patchTris} -> ${n} tris (error ${e.toFixed(5)})`); patchTris = n; }
 else for (const p of patches) p.out = Array.from(p.I);
 const weldedTris = body.reduce((s, p) => s + p.I.length / 3, 0), weldedVerts = body.reduce((s, p) => s + p.wc, 0);
-const [bodyTris, bodyErr] = simplify(body, TARGET - patchTris, ERROR);
+const [bodyTris, bodyErr] = simplify(body, TARGET - patchTris - rigidTris, ERROR);
 console.log(`source ${srcTris} tris / ${srcVerts} verts; welded body ${weldedTris} tris / ${weldedVerts} verts`);
-console.log(`body: -> ${bodyTris} tris (error ${bodyErr.toFixed(5)}); total ${bodyTris + patchTris} tris`);
+console.log(`body: -> ${bodyTris} tris (error ${bodyErr.toFixed(5)}); total ${bodyTris + patchTris + rigidTris} tris`);
 
 // ---- 書き戻し ----
 const buffer = root.listBuffers()[0];
-let outVerts = 0;
+let outVerts = rigidVerts;
 for (const g of prims) {
   if (!g.out.length) { // 部品ごと消えたメッシュはノードごと外す
     for (const node of root.listNodes()) if (node.getMesh() === g.mesh) node.dispose();
@@ -539,5 +579,30 @@ for (const g of prims) {
 }
 await doc.transform(prune(), dedup());
 await io.write(OUT, doc);
-console.log(`wrote ${OUT}: ${bodyTris + patchTris} tris / ${outVerts} verts`);
+console.log(`wrote ${OUT}: ${bodyTris + patchTris + rigidTris} tris / ${outVerts} verts`);
+```
+
+#### `tools/animQuantize.mjs`
+```js
+// アニメーションの回転（クォータニオン）を 32bit 浮動小数 → 16bit 正規化整数にする（glTF 本体仕様の範囲内。拡張不要）
+//   node animQuantize.mjs in.glb out.glb
+import { NodeIO } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+const [INPUT, OUT] = process.argv.slice(2);
+const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
+const doc = await io.read(INPUT);
+const done = new Set();
+let before = 0, after = 0;
+for (const anim of doc.getRoot().listAnimations()) for (const ch of anim.listChannels()) {
+  if (ch.getTargetPath() !== 'rotation') continue;
+  const acc = ch.getSampler().getOutput();
+  if (done.has(acc) || acc.getComponentType() !== 5126) continue;
+  done.add(acc);
+  const src = acc.getArray(), dst = new Int16Array(src.length);
+  for (let i = 0; i < src.length; i++) dst[i] = Math.round(Math.max(-1, Math.min(1, src[i])) * 32767);
+  before += src.byteLength; after += dst.byteLength;
+  acc.setArray(dst).setNormalized(true);
+}
+await io.write(OUT, doc);
+console.log(`rotation outputs: ${done.size} accessors, ${before} -> ${after} bytes`);
 ```

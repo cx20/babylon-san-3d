@@ -94,22 +94,39 @@ Playground のコードをヘッドレスブラウザ上でそのまま実行し
 
 同じく Babylon.js のコードだけで組み立てた「Babylonさん」の大人バージョンを、スキニングアニメーション付きの glTF (GLB) として書き出したものです。
 
-<img src="thumbnails/adult_procedural.webp" width="220" alt="コード生成版・大人バージョン">
+<table>
+  <tr>
+    <td align="center"><img src="thumbnails/adult_procedural.webp" width="180" alt="フル"><br><sub>フル<br><b>12.43 MB</b></sub></td>
+    <td align="center"><img src="thumbnails/adult_procedural_lowpoly.webp" width="180" alt="ローポリ (meshopt)"><br><sub>ローポリ (meshopt)<br><b>0.70 MB</b></sub></td>
+    <td align="center"><img src="thumbnails/adult_procedural_lowpoly_draco.webp" width="180" alt="ローポリ (Draco)"><br><sub>ローポリ (Draco)<br><b>0.60 MB</b></sub></td>
+    <td align="center"><img src="thumbnails/adult_procedural_lowpoly_ultra.webp" width="180" alt="超軽量 (ultra)"><br><sub>超軽量 (ultra)<br><b>0.34 MB</b></sub></td>
+  </tr>
+</table>
 
 - 元のコード: [Babylon.js Playground #QRWLX9#64](https://playground.babylonjs.com/#QRWLX9#64)
-- ファイル: `models/大人Babylonさん_procedural.glb`
+
+| ファイル | サイズ | ポリゴン数 | 頂点数 | メッシュ圧縮 | テクスチャ | 用途の目安 |
+|---|---:|---:|---:|---|---|---|
+| `models/大人Babylonさん_procedural.glb` | 12.43 MB | 429,762 | 230,957 | なし | PNG ×7 | フル（書き出したまま） |
+| `models/大人Babylonさん_procedural_lowpoly.glb` | 0.70 MB | 99,995 | 53,973 | meshopt | WebP ×7 | 高品質・高速デコード |
+| `models/大人Babylonさん_procedural_lowpoly_draco.glb` | 0.60 MB | 99,995 | 54,140 | Draco | WebP ×7 | 高品質・最小サイズ |
+| `models/大人Babylonさん_procedural_lowpoly_ultra.glb` | 0.34 MB | 14,910 | 10,712 | Draco | WebP ×7 | 超軽量（Web/モバイル向け） |
+
+どの版もスケルトン・8 つのアニメーション・段ボール箱をそのまま持っています。軽量化の方法はちび版と同じで、走行・手振り・箱を持ち上げる／抱える姿勢で肘・膝・指が崩れないことを確認しています（手順は [SKILL.md](SKILL.md) の「11. スキン付きモデルの軽量化」）。
+
+ultra（フルの 約1/36）がちび版の ultra（0.22 MB）ほど小さくならないのは、アニメーションが 8 本あり、キーフレームとその定義（JSON）だけで 約 0.19 MB（ファイルの半分強）を占めるためです。ポリゴンをこれ以上減らしてもサイズはほとんど変わりません。なお ultra は顔まわりや髪・靴の細部が粗くなるので、アップで見せる用途にはローポリ版が向いています。
+
+### フル版の構成
 
 | 項目 | 内容 |
 |---|---|
-| サイズ | 12.43 MB（メッシュ圧縮なし） |
-| ポリゴン数 / 頂点数 | 429,762 / 230,957（段ボール箱を含む） |
 | 大きさ | メートル単位（コードの設定は身長 1.62 m） |
 | メッシュ | 本体 30（マテリアル単位で結合済み）＋ 段ボール箱 |
 | マテリアル | 29（うち unlit 5: 目 ×2・チーク・口・袖のワッペン） |
 | テクスチャ | PNG 7 枚（目 ×2・チーク・口・ワッペン・箱の紙目・箱のロゴ、合計 約 0.1 MB） |
 | スケルトン | 61 ジョイント（Dude 互換の 58 本 ＋ ポニーテール 3 本） |
 | アニメーション | `idle` 4.0 秒 / `walk` 1.04 秒 / `run` 0.72 秒 / `wave` 1.6 秒 / `lift` 3.6 秒 / `put` 3.6 秒 / `carry` 4.0 秒 / `carryWalk` 1.14 秒 |
-| 使用拡張 | `KHR_materials_unlit` のみ |
+| 使用拡張 | `KHR_materials_unlit` のみ（軽量版はこれに加えて、上の「ビューア対応について」と同じ拡張を使用） |
 
 ### 書き出し方（ちび版との違い）
 
@@ -121,7 +138,7 @@ Playground のコードをヘッドレスブラウザ上でそのまま実行し
 - **服**: 既定の赤いパーカー姿だけを書き出しています（元のコードで切り替えられる白 T シャツ姿は含みません）
 - **向きと大きさ**: ルートノード `BabylonSanAdult` に 180° 回転（+Z が正面）だけを設定。もともとメートル単位なのでスケールは掛けていません
 
-Khronos 公式 glTF Validator で **エラー0・警告0** を確認済みです。
+フル版・軽量版とも、Khronos 公式 glTF Validator で **エラー0・警告0** を確認済みです。
 
 ### GLB に含まれないもの
 
